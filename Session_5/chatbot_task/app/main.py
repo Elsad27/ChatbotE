@@ -82,8 +82,14 @@ if user_query := st.chat_input(placeholder="Ask me anything!"):
         sources = []
         try:
             bot = st.session_state["bot"]
+            # 0. Folgefrage mithilfe des Chatverlaufs eigenstaendig machen (Issue #8)
+            #    Verlauf = alle Nachrichten ohne Begruessung und ohne die aktuelle Frage
+            history = [{"role": m.role, "content": m.content} for m in st.session_state.messages[1:-1]]
+            search_query = bot.make_standalone_question(user_query, history)
+            if search_query != user_query:
+                st.caption(f"Verstanden als: {search_query}")
             # 1. Passende Chunks EINMAL suchen und ihre Seitenzahlen merken
-            docs = bot.retrieve(user_query)
+            docs = bot.retrieve(search_query)
             sources = [
                 {
                     "text": d.page_content,
@@ -93,7 +99,7 @@ if user_query := st.chat_input(placeholder="Ask me anything!"):
                 for d in docs
             ]
             # 2. Antwort mit genau diesen Chunks streamen
-            async for chunk in bot.astream_with_docs(user_query, docs):
+            async for chunk in bot.astream_with_docs(search_query, docs):
                 answer += chunk
                 container.markdown(answer)
         except Exception as e:
