@@ -185,7 +185,8 @@ class CustomChatBot:
 
         # Task: Initialize prompt langchain prompt template
         rag_prompt = ChatPromptTemplate.from_template(prompt_template)
-
+                # Chain ohne Retriever: bekommt Kontext + Frage direkt (fuer die Quellenanzeige, Issue #6)
+        self.answer_chain = rag_prompt | self.llm | StrOutputParser()
         # Task: Build the RAG pipeline using the retriever and LLM
         return (
             {"context": self.retriever | self._format_docs, "question": RunnablePassthrough()}
@@ -226,3 +227,16 @@ class CustomChatBot:
         except Exception as e:
             logger.error(f"Error in stream_answer: {e}", exc_info=True)
             raise
+
+    def retrieve(self, question: str) -> List[Document]:
+        """Sucht die passenden Chunks zur Frage in ChromaDB (inkl. Seitenzahl in den Metadaten)."""
+        logger.info("Retrieving documents for the sources.")
+        return self.retriever.invoke(question)
+
+    async def astream_with_docs(self, question: str, docs: List[Document]):
+        """Streamt die Antwort mit bereits gefundenen Chunks (es wird nicht ein zweites Mal gesucht)."""
+        logger.info("Streaming answer with given documents.")
+        context = self._format_docs(docs)
+        async for chunk in self.answer_chain.astream({"context": context, "question": question}):
+            if chunk:
+                yield chunk
