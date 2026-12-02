@@ -187,6 +187,21 @@ class CustomChatBot:
         rag_prompt = ChatPromptTemplate.from_template(prompt_template)
                 # Chain ohne Retriever: bekommt Kontext + Frage direkt (fuer die Quellenanzeige, Issue #6)
         self.answer_chain = rag_prompt | self.llm | StrOutputParser()
+        
+        # Chain zum Umformulieren von Folgefragen (Issue #8)
+        condense_prompt = ChatPromptTemplate.from_template(
+            """Given the following conversation and a follow-up question, rephrase the follow-up question
+            to be a standalone question that can be understood without the conversation.
+            Do not answer the question. Return only the rephrased question.
+
+            Conversation:
+            {history}
+
+            Follow-up question: {question}
+
+            Standalone question:"""
+        )
+        self.condense_chain = condense_prompt | self.llm | StrOutputParser()        
         # Task: Build the RAG pipeline using the retriever and LLM
         return (
             {"context": self.retriever | self._format_docs, "question": RunnablePassthrough()}
@@ -240,3 +255,13 @@ class CustomChatBot:
         async for chunk in self.answer_chain.astream({"context": context, "question": question}):
             if chunk:
                 yield chunk
+
+    def make_standalone_question(self, question: str, history: List[dict]) -> str:
+        """Formuliert eine Folgefrage mithilfe des Chatverlaufs zu einer eigenstaendigen Frage um (Issue #8)."""
+        if not history:
+            return question
+        # Nur die letzten 6 Nachrichten verwenden, damit der Prompt kurz bleibt
+        history_text = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
+        standalone = self.condense_chain.invoke({"history": history_text, "question": question}).strip()
+        logger.info(f"Standalone question: {standalone}")
+        return standalone or question
