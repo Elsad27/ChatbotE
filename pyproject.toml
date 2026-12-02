@@ -24,6 +24,7 @@ dependencies = [
     "streamlit>=1.55.0,<2",
     "debugpy>=1.8.20,<2",
     "paramiko>=4.0.0,<5",
+    "pypdfium2>=5.15.2",
 ]
 readme = "README.md"
 requires-python = ">= 3.11"
