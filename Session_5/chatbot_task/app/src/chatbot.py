@@ -13,7 +13,6 @@ from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import requests
 import re
-from uuid import uuid4
 from typing import List
 import logging
 import os
@@ -128,14 +127,20 @@ class CustomChatBot:
 
     def _index_data_to_vector_db(self):
 
+        # Nur einlesen, wenn die Collection noch leer ist (sonst bei jedem Neustart doppelte Daten) - Issue #9
+        existing = self.client.get_or_create_collection(COLLECTION_NAME).count()
+        if existing > 0:
+            logger.info(f"Collection {COLLECTION_NAME} already contains {existing} chunks - skip indexing.")
+            return
+
         pdf_doc = PDF_DOC_PATH
         logger.info(f"Building vector data base from {pdf_doc}")
 
         # Create pdf data loaders
         loader = PyPDFLoader(pdf_doc)
 
-        # Load and split documents in chunks
-        splitter = RecursiveCharacterTextSplitter()
+        # Load and split documents in chunks (wie in Session 3: 1000 Zeichen, 100 Ueberlappung)
+        splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
         pages_chunked = splitter.split_documents(loader.load())
 
         # Function to clean text by removing invalid unicode characters, including surrogate pairs
@@ -151,11 +156,15 @@ class CustomChatBot:
             for doc in pages_chunked
         ]
 
-        uuids = [str(uuid4()) for _ in range(len(pages_chunked_cleaned[0:100]))]
-
-        self.vector_db.add_documents(documents=pages_chunked_cleaned[0:100], ids=uuids)
+        # ALLE Chunks speichern: feste IDs (chunk_0, chunk_1, ...) und Portionen von 50
+        ids = [f"chunk_{i}" for i in range(len(pages_chunked_cleaned))]
+        batch_size = 50
+        for i in range(0, len(pages_chunked_cleaned), batch_size):
+            self.vector_db.add_documents(documents=pages_chunked_cleaned[i:i + batch_size], ids=ids[i:i + batch_size])
+            logger.info(f"Indexed {min(i + batch_size, len(pages_chunked_cleaned))} / {len(pages_chunked_cleaned)} chunks")
 
         logger.info(f"Finished building vector database with {self.client.get_collection(COLLECTION_NAME).count()}")
+
 
     def _initialize_qa_rag_chain(self) -> Runnable:
         """
